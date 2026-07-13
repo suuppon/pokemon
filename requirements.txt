@@ -1,0 +1,7 @@
+numpy<2
+pandas
+scikit-learn
+tqdm
+nltk
+matplotlib
+seaborn
