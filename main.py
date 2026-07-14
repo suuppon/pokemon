@@ -20,22 +20,17 @@ from utils.experiment_args import (
     save_kaggle_score_template,
     save_run_metadata,
 )
+from utils.validation_outputs import save_validation_confusion_matrices
 from model import EnsembleClassifier
 
 
 ############### EDIT: 데이터셋 config 설정 ###############
 dataset_config = {
     'label_column': 'primary_type',
-    'test_ratio': 0.2,
-    'val_ratio': 0.2,
-    'train_ratio': 0.6,
     'shuffle': True,
     'random_state': seed,
     'verbose': 1,
     'seed': seed,
-    'num_workers': 4,
-    'pin_memory': True,
-    'drop_last': True,
 }
 
 #################################################
@@ -54,32 +49,36 @@ input_shape = dataset.mlp_train_data.shape[1:]
 
 
 ############## EDIT: 모델 및 train config 설정 ##############
+# final_kaggle_pipeline.py recommended best: full features + weighted_soft_0.6
 decision_tree_config = {
     'max_depth': 7,
     'min_samples_split': 5,
-    'min_samples_leaf': 5,
+    'min_samples_leaf': 3,
     'random_state': seed,
     'class_weight': 'balanced',
+    'criterion': 'entropy',
 }
 mlp_config = {
     'input_shape': input_shape,
     'num_classes': num_classes,
     'hidden_layer_sizes': (64, 32),
-    'max_iter': 600,
+    'activation': 'relu',
+    'alpha': 1e-4,
+    'batch_size': 32,
+    'max_iter': 500,
     'lr': 0.001,
     'random_state': seed,
-    'early_stopping': False,
+    'early_stopping': True,
     'validation_fraction': 0.1,
     'n_iter_no_change': 30,
-    'ensemble_method': args.ensemble_method,
+    'ensemble_method': 'weighted',
     'dt_weight': args.dt_weight,
     'mlp_weight': args.mlp_weight,
     'mlp_threshold': args.mlp_threshold,
 }
 mlp_train_config = {
-    'epochs': args.epochs,
     'validation_size': 0.2,
-    'balance_mlp': True,
+    'balance_mlp': False,
     'use_f1_early_stopping': False,
 }
 #################################################
@@ -94,13 +93,18 @@ save_run_metadata(
 )
 model = EnsembleClassifier(mlp_config=mlp_config, decision_tree_config=decision_tree_config)
 model.train_models(dataset, mlp_train_config=mlp_train_config)
+save_validation_confusion_matrices(output_dir, model.validation_results, dataset.class_label_map)
 
 
 # 테스트셋에 대한 정답 라벨 예측 (수정 금지)
 all_preds = []
 all_ids = []
 dataset.class_label_map_inv = {v: k for k, v in dataset.class_label_map.items()}
-for id, dt_x, mlp_x in tqdm(zip(dataset.test_ids, dataset.dt_test_data, dataset.mlp_test_data), desc="Making predictions", total=len(dataset.dt_test_data)):
+for id, dt_x, mlp_x in tqdm(
+    zip(dataset.test_ids, dataset.dt_test_data, dataset.mlp_test_data),
+    desc="Making predictions",
+    total=len(dataset.dt_test_data),
+):
     pred = model.voting(dt_x, mlp_x)
     predicted_label = dataset.class_label_map_inv[int(pred)]
     all_preds.append(predicted_label)

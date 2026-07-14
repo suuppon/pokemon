@@ -7,6 +7,8 @@ from nltk.corpus import stopwords
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import OneHotEncoder, RobustScaler, StandardScaler
 
+from utils.pokemon_feature_builder import PokemonFeatureBuilder
+
 nltk.download('stopwords', quiet=True)
 stop_words = set(stopwords.words('english'))
 DESCRIPTION_STOP_WORDS = stop_words | {
@@ -54,9 +56,79 @@ TYPE_SCORE_COLUMNS = [
 ]
 PREPROCESS_NUMERIC_COLUMNS = STAT_COLUMNS + PROFILE_COLUMNS + FLAG_COLUMNS + TYPE_SCORE_COLUMNS
 LOG_TRANSFORM_COLUMNS = ["height_m", "weight_kg", "base_egg_steps"]
+DERIVED_FEATURE_COLUMNS = [
+    "height_m_log",
+    "weight_kg_log",
+    "base_egg_steps_log",
+    "capture_rate_num",
+    "has_secondary_type",
+    "percent_male_num",
+    "is_genderless",
+    "percent_female_num",
+    "has_mega_evolution",
+    "has_gigantamax",
+    "has_hidden_ability",
+    "num_abilities",
+    "evochain_length",
+    "has_trade_evolution",
+    "has_level_evolution",
+    "stat_total_calc",
+    "stat_range",
+    "physical_bulk",
+    "special_bulk",
+    "attack_gap",
+    "weight_height_ratio",
+    "body_mass_proxy",
+]
+CORE_DERIVED_FEATURE_COLUMNS = {
+    "capture_rate_num",
+    "has_secondary_type",
+    "percent_male_num",
+    "is_genderless",
+    "num_abilities",
+    "evochain_length",
+    "stat_total_calc",
+    "physical_bulk",
+    "special_bulk",
+    "attack_gap",
+}
+TREE_DERIVED_FEATURE_COLUMNS = {
+    "stat_total_calc",
+    "stat_range",
+    "physical_bulk",
+    "special_bulk",
+    "attack_gap",
+    "weight_height_ratio",
+    "body_mass_proxy",
+    "has_secondary_type",
+    "is_genderless",
+    "has_mega_evolution",
+    "has_gigantamax",
+    "has_hidden_ability",
+    "num_abilities",
+    "evochain_length",
+    "has_trade_evolution",
+    "has_level_evolution",
+}
+MLP_DERIVED_FEATURE_COLUMNS = {
+    "height_m_log",
+    "weight_kg_log",
+    "base_egg_steps_log",
+    "capture_rate_num",
+    "has_secondary_type",
+    "is_genderless",
+    "has_mega_evolution",
+    "has_gigantamax",
+    "has_hidden_ability",
+    "num_abilities",
+    "evochain_length",
+    "physical_bulk",
+    "special_bulk",
+    "attack_gap",
+}
 
 
-def add_features(df: pd.DataFrame) -> pd.DataFrame:
+def add_features(df: pd.DataFrame, feature_mode: str = "all") -> pd.DataFrame:
     df = df.copy()
 
     eps = 1e-6
@@ -163,6 +235,23 @@ def add_features(df: pd.DataFrame) -> pd.DataFrame:
         df["weight_height_ratio"] = weight / (height + eps)
         df["body_mass_proxy"] = weight / (height.pow(2) + eps)
 
+    if feature_mode == "core":
+        keep_columns = CORE_DERIVED_FEATURE_COLUMNS
+    elif feature_mode == "tree":
+        keep_columns = TREE_DERIVED_FEATURE_COLUMNS
+    elif feature_mode == "mlp":
+        keep_columns = MLP_DERIVED_FEATURE_COLUMNS
+    else:
+        keep_columns = None
+
+    if keep_columns is not None:
+        drop_columns = [
+            col
+            for col in DERIVED_FEATURE_COLUMNS
+            if col not in keep_columns and col in df.columns
+        ]
+        df = df.drop(columns=drop_columns)
+
     return df
 
 
@@ -195,12 +284,20 @@ class PokemonDataset:
     def process_data(self, data, is_train): # EDIT: 전체 프로세스 자유롭게 수정 가능
         ''' 데이터 전처리 함수 '''
         if self.processed_cache is None:
-            dt_train_data, dt_test_data = self.build_features(self.raw_train_data, self.raw_test_data)
+            if self.preprocess_options.get("use_kaggle_feature_builder", False):
+                dt_train_data, dt_test_data, mlp_train_data, mlp_test_data = self.build_kaggle_features(
+                    self.raw_train_data,
+                    self.raw_test_data,
+                )
+            else:
+                dt_train_data, dt_test_data = self.build_features(self.raw_train_data, self.raw_test_data)
+                mlp_train_data = dt_train_data.astype(np.float32)
+                mlp_test_data = dt_test_data.astype(np.float32)
             self.processed_cache = {
-                "mlp_train_data": dt_train_data.astype(np.float32),
+                "mlp_train_data": mlp_train_data,
                 "dt_train_data": dt_train_data,
                 "train_labels": self.raw_train_data[self.label_column].map(self.class_label_map).astype(int).values,
-                "mlp_test_data": dt_test_data.astype(np.float32),
+                "mlp_test_data": mlp_test_data,
                 "dt_test_data": dt_test_data,
                 "test_ids": self.raw_test_data["id"].values,
             }
@@ -220,10 +317,23 @@ class PokemonDataset:
             self.processed_cache["test_ids"],
         )
 
+    @staticmethod
+    def build_legacy_fold_features(fit_data, transform_data, preprocess_options, label_column="primary_type"):
+        helper = PokemonDataset.__new__(PokemonDataset)
+        helper.preprocess_options = preprocess_options
+        if isinstance(helper.preprocess_options.get("text_ngram_range"), list):
+            helper.preprocess_options["text_ngram_range"] = tuple(helper.preprocess_options["text_ngram_range"])
+        helper.label_column = label_column
+        helper.class_label_map = {}
+        helper.feature_names = []
+        train_x, transform_x = helper.build_features(fit_data.copy(), transform_data.copy())
+        return train_x, transform_x
+
     def build_features(self, train_data, test_data):
         if self.preprocess_options.get("add_engineered_features", False):
-            train_data = add_features(train_data)
-            test_data = add_features(test_data)
+            feature_mode = self.preprocess_options.get("derived_feature_mode", "all")
+            train_data = add_features(train_data, feature_mode=feature_mode)
+            test_data = add_features(test_data, feature_mode=feature_mode)
 
         feature_blocks = []
 
@@ -251,6 +361,44 @@ class PokemonDataset:
         test_features = np.hstack([block[1] for block in feature_blocks])
         return train_features, test_features
 
+    def build_kaggle_features(self, train_data, test_data):
+        y = train_data[self.label_column].map(self.class_label_map).astype(int).values
+        self.feature_builder = self._make_feature_builder()
+        self.feature_builder.fit(train_data, y)
+        return (
+            self.feature_builder.transform_dt(train_data),
+            self.feature_builder.transform_dt(test_data),
+            self.feature_builder.transform_mlp(train_data).astype(np.float32),
+            self.feature_builder.transform_mlp(test_data).astype(np.float32),
+        )
+
+    def _make_feature_builder(self):
+        return PokemonFeatureBuilder(
+            label_to_id=self.class_label_map,
+            dt_profile="full",
+            mlp_profile="full",
+            use_svd=self.preprocess_options.get("use_svd", True),
+            tfidf_max_features=self.preprocess_options.get("tfidf_max_features", 500),
+            svd_components=self.preprocess_options.get("svd_components", 30),
+        )
+
+    def build_validation_features(self, train_idx, valid_idx):
+        fit_df = self.raw_train_data.iloc[train_idx].reset_index(drop=True)
+        valid_df = self.raw_train_data.iloc[valid_idx].reset_index(drop=True)
+        y_fit = self.train_labels[train_idx]
+        y_valid = self.train_labels[valid_idx]
+
+        builder = self._make_feature_builder()
+        builder.fit(fit_df, y_fit)
+        return (
+            builder.transform_dt(fit_df),
+            builder.transform_dt(valid_df),
+            builder.transform_mlp(fit_df).astype(np.float32),
+            builder.transform_mlp(valid_df).astype(np.float32),
+            y_fit,
+            y_valid,
+        )
+
     def build_numeric_features(self, train_data, test_data):
         if self.preprocess_options.get("clean_numeric", False):
             columns = [
@@ -263,6 +411,8 @@ class PokemonDataset:
                     or col in PREPROCESS_NUMERIC_COLUMNS
                 )
             ]
+            if self.preprocess_options.get("exclude_type_effectiveness", False):
+                columns = [col for col in columns if col not in TYPE_SCORE_COLUMNS]
             train_numeric = self.clean_numeric_dataframe(train_data, columns)
             test_numeric = self.clean_numeric_dataframe(test_data, columns)
         else:

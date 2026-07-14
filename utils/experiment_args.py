@@ -7,6 +7,12 @@ from pathlib import Path
 
 EXPERIMENTS = {
     "preprocess_all": {
+        "use_kaggle_feature_builder": True,
+        "use_svd": True,
+        "tfidf_max_features": 500,
+        "svd_components": 30,
+    },
+    "legacy_preprocess_all": {
         "use_numeric": True,
         "clean_numeric": True,
         "numeric_fill_value": 0,
@@ -81,14 +87,14 @@ def parse_args():
     parser.add_argument(
         "--dt-weight",
         type=float,
-        default=0.4,
-        help="Decision Tree probability weight for weighted ensemble. Default: 0.4.",
+        default=0.6,
+        help="Decision Tree probability weight for weighted ensemble. Default: 0.6.",
     )
     parser.add_argument(
         "--mlp-weight",
         type=float,
-        default=0.6,
-        help="MLP probability weight for weighted ensemble. Default: 0.6.",
+        default=0.4,
+        help="MLP probability weight for weighted ensemble. Default: 0.4.",
     )
     parser.add_argument(
         "--mlp-threshold",
@@ -112,7 +118,7 @@ def get_experiment_names(args):
 def get_preprocess_options(experiment_name, args):
     preprocess_options = deepcopy(EXPERIMENTS[experiment_name])
 
-    if experiment_name == "preprocess_all":
+    if experiment_name == "legacy_preprocess_all":
         if args.no_text:
             preprocess_options["use_text"] = False
         if args.no_categorical:

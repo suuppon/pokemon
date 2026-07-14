@@ -49,6 +49,7 @@ class MLPModel:
             solver=self.config.get('solver', 'adam'),
             alpha=self.config.get('alpha', 0.0001),
             learning_rate_init=self.config.get('lr', 0.001),
+            batch_size=self.config.get('batch_size', 'auto'),
             max_iter=self.config.get('max_iter', 200),
             random_state=self.config.get('random_state', 42),
             early_stopping=self.config.get('early_stopping', True),
@@ -193,11 +194,36 @@ class EnsembleClassifier:
         validation_size = mlp_train_config.pop('validation_size', 0.2)
         balance_mlp = mlp_train_config.pop('balance_mlp', False)
         mlp_train_config.pop('use_class_weight', None)
-        dt_x_train, dt_x_valid, mlp_x_train, mlp_x_valid, y_train, y_valid = train_test_split(dataset.dt_train_data, dataset.mlp_train_data, dataset.train_labels, test_size=validation_size, stratify=dataset.train_labels, random_state=42) # split validation set
+
+        if dataset.preprocess_options.get("use_kaggle_feature_builder", False):
+            train_idx, valid_idx = train_test_split(
+                np.arange(len(dataset.train_labels)),
+                test_size=validation_size,
+                stratify=dataset.train_labels,
+                random_state=42,
+            )
+            (
+                dt_x_train,
+                dt_x_valid,
+                mlp_x_train,
+                mlp_x_valid,
+                y_train,
+                y_valid,
+            ) = dataset.build_validation_features(train_idx, valid_idx)
+        else:
+            dt_x_train, dt_x_valid, mlp_x_train, mlp_x_valid, y_train, y_valid = train_test_split(
+                dataset.dt_train_data,
+                dataset.mlp_train_data,
+                dataset.train_labels,
+                test_size=validation_size,
+                stratify=dataset.train_labels,
+                random_state=42,
+            )
 
         print("=================Decision Tree==================")
         self.decision_tree_model.fit(dt_x_train, y_train)
         f1, acc = self.decision_tree_model.evaluate(dt_x_valid, y_valid)
+        dt_valid_pred = self.decision_tree_model.predict(dt_x_valid)
         print(f"Decision Tree F1 Score: {f1:.4f}")
         print(f"Decision Tree Accuracy: {acc:.4f}")
 
@@ -216,14 +242,33 @@ class EnsembleClassifier:
             **mlp_train_config,
         )
         f1, acc = self.mlp_model.evaluate(mlp_x_valid, y_valid)
+        mlp_valid_pred = self.mlp_model.predict(mlp_x_valid)
         print(f"MLP F1 Score: {f1:.4f}")
         print(f"MLP Accuracy: {acc:.4f}")
 
         print("=====================Ensemble===================")
         f1, acc = self.evaluate_ensemble(dt_x_valid, mlp_x_valid, y_valid)
+        ensemble_valid_pred = self.voting(dt_x_valid, mlp_x_valid)
         print(f"Ensemble F1 Score: {f1:.4f}")
         print(f"Ensemble Accuracy: {acc:.4f}")
 
+        print("================================================")
+        self.validation_results = {
+            "y_true": y_valid,
+            "decision_tree_pred": dt_valid_pred,
+            "mlp_pred": mlp_valid_pred,
+            "ensemble_pred": ensemble_valid_pred,
+        }
+
+        print("=================Retrain on full train==================")
+        self.decision_tree_model.fit(dataset.dt_train_data, dataset.train_labels)
+        self.mlp_model.fit(
+            dataset.mlp_train_data,
+            dataset.train_labels,
+            verbose=0,
+            use_f1_early_stopping=False,
+        )
+        print("Final models refit on full training data.")
         print("================================================")
 
     def _balance_training_data(self, x_train, y_train):
