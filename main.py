@@ -35,7 +35,10 @@ dataset_config = {
 
 #################################################
 args = parse_args()
-output_dir = make_output_dir(args.output_root)
+if args.final:
+    args.dt_weight = 0.525
+    args.mlp_weight = 0.475
+output_dir = make_output_dir(args.output_root, final=args.final)
 experiment_name = get_experiment_names(args)[0]
 preprocess_options = get_preprocess_options(experiment_name, args)
 
@@ -49,7 +52,7 @@ input_shape = dataset.mlp_train_data.shape[1:]
 
 
 ############## EDIT: 모델 및 train config 설정 ##############
-# final_kaggle_pipeline.py recommended best: full features + weighted_soft_0.6
+# --final: OOF 5x5 best (ablation_no_evochain, weighted_soft_0.525)
 decision_tree_config = {
     'max_depth': 7,
     'min_samples_split': 5,
@@ -90,6 +93,13 @@ save_run_metadata(
     decision_tree_config,
     mlp_config,
     mlp_train_config,
+    extra_metadata={
+        "selection_source": "oof_stability_20260714_122358",
+        "selected_experiment_id": "ablation_no_evochain",
+        "oof_mean_macro_f1": 0.8396,
+        "previous_submission": "output/submissions_20260714_115742/submission.csv",
+        "changes_vs_previous": "no_evochain ablation, ensemble weight 0.525/0.475 (was 0.6/0.4 full features)",
+    } if args.final else None,
 )
 model = EnsembleClassifier(mlp_config=mlp_config, decision_tree_config=decision_tree_config)
 model.train_models(dataset, mlp_train_config=mlp_train_config)

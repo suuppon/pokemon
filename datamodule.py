@@ -380,6 +380,8 @@ class PokemonDataset:
             use_svd=self.preprocess_options.get("use_svd", True),
             tfidf_max_features=self.preprocess_options.get("tfidf_max_features", 500),
             svd_components=self.preprocess_options.get("svd_components", 30),
+            lookup_mode=self.preprocess_options.get("lookup_mode", "fold_safe"),
+            feature_ablation=self.preprocess_options.get("feature_ablation", "full"),
         )
 
     def build_validation_features(self, train_idx, valid_idx):

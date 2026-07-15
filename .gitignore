@@ -1,5 +1,22 @@
+# Run artifacts
 output/
 output_smoke/
 eda_outputs/
+
+# Python cache
 __pycache__/
 *.pyc
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Optional experiment scripts (not used by main.py)
+utils/ablation_experiments.py
+utils/bonus_bayesian_mlp.py
+utils/eda.py
+utils/final_kaggle_pipeline.py
+utils/hyperparameter_search.py
+utils/model_specific_ablation.py
+utils/oof_stability_experiment.py
+utils/repeated_validation_ablation.py

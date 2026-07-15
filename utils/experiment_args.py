@@ -11,6 +11,8 @@ EXPERIMENTS = {
         "use_svd": True,
         "tfidf_max_features": 500,
         "svd_components": 30,
+        "lookup_mode": "fold_safe",
+        "feature_ablation": "full",
     },
     "legacy_preprocess_all": {
         "use_numeric": True,
@@ -103,6 +105,11 @@ def parse_args():
         help="MLP confidence threshold for mlp_threshold ensemble. Default: 0.65.",
     )
     parser.add_argument(
+        "--final",
+        action="store_true",
+        help="Use OOF-selected best config (no_evochain ablation, DT weight 0.525).",
+    )
+    parser.add_argument(
         "--output-root",
         default="output",
         help="Root output directory. Default: output.",
@@ -118,6 +125,9 @@ def get_experiment_names(args):
 def get_preprocess_options(experiment_name, args):
     preprocess_options = deepcopy(EXPERIMENTS[experiment_name])
 
+    if experiment_name == "preprocess_all" and args.final:
+        preprocess_options["feature_ablation"] = "no_evochain"
+
     if experiment_name == "legacy_preprocess_all":
         if args.no_text:
             preprocess_options["use_text"] = False
@@ -129,9 +139,10 @@ def get_preprocess_options(experiment_name, args):
     return preprocess_options
 
 
-def make_output_dir(output_root):
+def make_output_dir(output_root, final=False):
     run_timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = Path(output_root) / f"submissions_{run_timestamp}"
+    prefix = "final_submission" if final else "submissions"
+    output_dir = Path(output_root) / f"{prefix}_{run_timestamp}"
     output_dir.mkdir(parents=True, exist_ok=True)
     return output_dir
 
@@ -153,6 +164,7 @@ def save_run_metadata(
     decision_tree_config,
     mlp_config,
     mlp_train_config,
+    extra_metadata=None,
 ):
     run_config = {
         "experiment": experiment_name,
@@ -162,6 +174,8 @@ def save_run_metadata(
         "mlp_config": mlp_config,
         "mlp_train_config": mlp_train_config,
     }
+    if extra_metadata:
+        run_config.update(extra_metadata)
 
     json_path = output_dir / "run_config.json"
     with json_path.open("w", encoding="utf-8") as f:
