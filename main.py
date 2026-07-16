@@ -6,12 +6,8 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-# 시드 고정
-seed = 42
-random.seed(seed)
-np.random.seed(seed)
-
 from datamodule import PokemonDataset
+from model import EnsembleClassifier
 from utils.experiment_args import (
     get_experiment_names,
     get_preprocess_options,
@@ -21,38 +17,35 @@ from utils.experiment_args import (
     save_run_metadata,
 )
 from utils.validation_outputs import save_validation_confusion_matrices
-from model import EnsembleClassifier
 
+# 시드 고정
+seed = 42
+random.seed(seed)
+np.random.seed(seed)
 
-############### EDIT: 데이터셋 config 설정 ###############
-dataset_config = {
-    'label_column': 'primary_type',
-    'shuffle': True,
-    'random_state': seed,
-    'verbose': 1,
-    'seed': seed,
-}
-
-#################################################
 args = parse_args()
 if args.final:
+    # OOF 최적 설정: evochain 제외 + DT/MLP 가중치 0.525/0.475
     args.dt_weight = 0.525
     args.mlp_weight = 0.475
+
 output_dir = make_output_dir(args.output_root, final=args.final)
 experiment_name = get_experiment_names(args)[0]
 preprocess_options = get_preprocess_options(experiment_name, args)
 
+############### EDIT: 데이터셋 config 설정 ###############
+# Kaggle feature builder·lookup 옵션을 preprocess_options로 전달
 dataset_config = {
-    **dataset_config,
-    "preprocess_options": preprocess_options,
+    'label_column': 'primary_type',
+    'preprocess_options': preprocess_options,
 }
+#################################################
 dataset = PokemonDataset(config=dataset_config)
 num_classes = len(dataset.class_label_map)
 input_shape = dataset.mlp_train_data.shape[1:]
 
-
 ############## EDIT: 모델 및 train config 설정 ##############
-# --final: OOF 5x5 best (ablation_no_evochain, weighted_soft_0.525)
+# OOF 최적 하이퍼파라미터와 weighted ensemble 가중치를 적용
 decision_tree_config = {
     'max_depth': 7,
     'min_samples_split': 5,
@@ -68,13 +61,13 @@ mlp_config = {
     'activation': 'relu',
     'alpha': 1e-4,
     'batch_size': 32,
-    'max_iter': 500,
+    'max_iter': args.epochs,
     'lr': 0.001,
     'random_state': seed,
     'early_stopping': True,
     'validation_fraction': 0.1,
     'n_iter_no_change': 30,
-    'ensemble_method': 'weighted',
+    'ensemble_method': args.ensemble_method,
     'dt_weight': args.dt_weight,
     'mlp_weight': args.mlp_weight,
     'mlp_threshold': args.mlp_threshold,
@@ -85,6 +78,7 @@ mlp_train_config = {
     'use_f1_early_stopping': False,
 }
 #################################################
+
 save_run_metadata(
     output_dir,
     args,
@@ -93,18 +87,10 @@ save_run_metadata(
     decision_tree_config,
     mlp_config,
     mlp_train_config,
-    extra_metadata={
-        "selection_source": "oof_stability_20260714_122358",
-        "selected_experiment_id": "ablation_no_evochain",
-        "oof_mean_macro_f1": 0.8396,
-        "previous_submission": "output/submissions_20260714_115742/submission.csv",
-        "changes_vs_previous": "no_evochain ablation, ensemble weight 0.525/0.475 (was 0.6/0.4 full features)",
-    } if args.final else None,
 )
 model = EnsembleClassifier(mlp_config=mlp_config, decision_tree_config=decision_tree_config)
 model.train_models(dataset, mlp_train_config=mlp_train_config)
 save_validation_confusion_matrices(output_dir, model.validation_results, dataset.class_label_map)
-
 
 # 테스트셋에 대한 정답 라벨 예측 (수정 금지)
 all_preds = []

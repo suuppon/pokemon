@@ -6,6 +6,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.model_selection import train_test_split
 from tqdm import tqdm
 
+
 class DecisionTreeModel:
     ''' Decision Tree Classifier Model '''
     def __init__(self, config):
@@ -17,32 +18,31 @@ class DecisionTreeModel:
 
     def predict_proba(self, X_test):
         return self.classifier.predict_proba(X_test)
-    
+
     def predict(self, X_test):
         return self.classifier.predict(X_test)
-    
-    def evaluate(self, X_test, y_test):
-        f1 = None
-        acc = None
-        ##### EDIT: Evaluation score 계산 및 반환 ##################
-        f1 = f1_score(y_test, self.predict(X_test), average='macro')
-        acc = accuracy_score(y_test, self.predict(X_test))
 
+    def evaluate(self, X_test, y_test):
+        ##### EDIT: Evaluation score 계산 및 반환 ##################
+        # macro F1·Accuracy로 Decision Tree 검증 성능을 측정
+        y_pred = self.predict(X_test)
+        f1 = f1_score(y_test, y_pred, average='macro')
+        acc = accuracy_score(y_test, y_pred)
         #########################################################
         return f1, acc
+
 
 class MLPModel:
     ''' MLP Classifier Model '''
 
     def __init__(self, config):
-    
         self.config = config
         self.num_classes = config['num_classes']
         self.classifier = self._build_classifier()
 
     def _build_classifier(self):
-        classifier = None
         ################# EDIT: MLP 구현 ###########################
+        # sklearn MLP(64-32) + Adam으로 텍스트·수치 혼합 feature 분류
         classifier = MLPClassifier(
             hidden_layer_sizes=self.config.get('hidden_layer_sizes', (128, 64)),
             activation=self.config.get('activation', 'relu'),
@@ -57,7 +57,6 @@ class MLPModel:
             n_iter_no_change=self.config.get('n_iter_no_change', 20),
             verbose=self.config.get('verbose', False),
         )
-
         ###########################################################
         return classifier
 
@@ -150,38 +149,34 @@ class MLPModel:
         return self.classifier
 
     def evaluate(self, x_test, y_test):
-        f1 = None
-        acc = None
         ############### EDIT: Evaluation score 계산 및 반환 ################
-        f1 = f1_score(y_test, self.predict(x_test), average='macro')
-        acc = accuracy_score(y_test, self.predict(x_test))
-
+        # macro F1·Accuracy로 MLP 검증 성능을 측정
+        y_pred = self.predict(x_test)
+        f1 = f1_score(y_test, y_pred, average='macro')
+        acc = accuracy_score(y_test, y_pred)
         #################################################################
         return f1, acc
 
     def predict_proba(self, x):
-        prob = None
         ################ EDIT: MLP 예측 확률 반환 ###########################
+        # sklearn MLP의 클래스별 예측 확률을 반환
         x = np.asarray(x)
         if x.ndim == 1:
             x = x.reshape(1, -1)
-        prob = self.classifier.predict_proba(x)
-
+        return self.classifier.predict_proba(x)
         ##################################################################
-        return prob
-    
+
     def predict(self, x):
-        pred = None
         ################# EDIT: MLP 예측 클래스 반환 #########################
-        pred = self.classifier.predict(x)
-
+        # argmax 클래스 인덱스를 반환
+        return self.classifier.predict(x)
         ##################################################################
-        return pred
+
 
 class EnsembleClassifier:
     def __init__(self, mlp_config, decision_tree_config):
         self.decision_tree_model = DecisionTreeModel(decision_tree_config)
-        self.mlp_model = MLPModel(mlp_config)    
+        self.mlp_model = MLPModel(mlp_config)
         self.num_classes = mlp_config['num_classes']
         self.ensemble_method = mlp_config.get('ensemble_method', 'weighted')
         self.dt_weight = mlp_config.get('dt_weight', 0.5)
@@ -196,6 +191,7 @@ class EnsembleClassifier:
         mlp_train_config.pop('use_class_weight', None)
 
         if dataset.preprocess_options.get("use_kaggle_feature_builder", False):
+            # validation은 train fold만 fit해서 lookup 누수 방지
             train_idx, valid_idx = train_test_split(
                 np.arange(len(dataset.train_labels)),
                 test_size=validation_size,
@@ -226,7 +222,6 @@ class EnsembleClassifier:
         dt_valid_pred = self.decision_tree_model.predict(dt_x_valid)
         print(f"Decision Tree F1 Score: {f1:.4f}")
         print(f"Decision Tree Accuracy: {acc:.4f}")
-
 
         print("=====================MLP========================")
         if balance_mlp:
@@ -261,6 +256,7 @@ class EnsembleClassifier:
         }
 
         print("=================Retrain on full train==================")
+        # 제출용은 full train으로 재학습
         self.decision_tree_model.fit(dataset.dt_train_data, dataset.train_labels)
         self.mlp_model.fit(
             dataset.mlp_train_data,
@@ -286,11 +282,11 @@ class EnsembleClassifier:
         sampled_indices = np.array(sampled_indices)
         rng.shuffle(sampled_indices)
         return x_train[sampled_indices], y_train[sampled_indices]
-    
+
     def voting(self, dt_x, mlp_x):
         ''' 각 모델의 예측 확률 또는 클래스를 앙상블하여, 최종 예측 클래스 반환 '''
-        pred = None
         ################ EDIT: 앙상블 예측 구현 ##########################
+        # DT·MLP 확률을 정렬한 뒤 가중 앙상블로 최종 클래스를 선택
         dt_x = np.asarray(dt_x)
         mlp_x = np.asarray(mlp_x)
         is_single = dt_x.ndim == 1
@@ -303,11 +299,11 @@ class EnsembleClassifier:
         pred = self._ensemble_predict(dt_prob, mlp_prob)
         if is_single:
             pred = int(pred[0])
-
         ###############################################################
         return pred
 
     def _ensemble_predict(self, dt_prob, mlp_prob):
+        # DT/MLP 확률 가중 평균(기본) 또는 confidence/hard/threshold 방식
         dt_pred = np.argmax(dt_prob, axis=1)
         mlp_pred = np.argmax(mlp_prob, axis=1)
         total_weight = self.dt_weight + self.mlp_weight
@@ -344,15 +340,19 @@ class EnsembleClassifier:
         ''' 앙상블 모델의 성능을 평가 '''
         all_preds = []
         all_labels = []
-        for dt_x, mlp_x, label in tqdm(zip(dt_x_valid, mlp_x_valid, y_valid), desc="Evaluating Ensemble", total=len(dt_x_valid), leave=False):
+        for dt_x, mlp_x, label in tqdm(
+            zip(dt_x_valid, mlp_x_valid, y_valid),
+            desc="Evaluating Ensemble",
+            total=len(dt_x_valid),
+            leave=False,
+        ):
             pred = self.voting(dt_x, mlp_x)
             all_preds.append(pred)
             all_labels.append(label)
-        f1 = None
-        acc = None
+
         ################# EDIT: 앙상블 모델 평가 구현 ######################
+        # 전체 검증 샘플에 대해 macro F1·Accuracy를 계산
         f1 = f1_score(all_labels, all_preds, average='macro')
         acc = accuracy_score(all_labels, all_preds)
-
         ###############################################################
         return f1, acc

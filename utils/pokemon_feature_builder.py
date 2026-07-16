@@ -113,16 +113,6 @@ MINIMAL_DT_CATEGORICAL_COLUMNS = [
     "classification",
     "type_keyword_argmax",
 ]
-FEATURE_SET_DESCRIPTIONS = {
-    "full_engineered": {
-        "dt": "interactions, lookup, keyword counts, ordinal/frequency categorical",
-        "mlp": "scaled numeric + lookup + secondary one-hot + ability freq + optional TF-IDF SVD",
-    },
-    "minimal_user_spec": {
-        "dt": "stats, height/weight, against scores, core categorical, keyword counts",
-        "mlp": "stats, derived bias/share, against scores, secondary one-hot, ability freq, keyword counts",
-    },
-}
 
 
 def extract_first_number(value):

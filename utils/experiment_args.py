@@ -14,65 +14,18 @@ EXPERIMENTS = {
         "lookup_mode": "fold_safe",
         "feature_ablation": "full",
     },
-    "legacy_preprocess_all": {
-        "use_numeric": True,
-        "clean_numeric": True,
-        "numeric_fill_value": 0,
-        "log_transform_skewed": False,
-        "scale_numeric": True,
-        "scaler": "robust",
-        "add_engineered_features": True,
-        "add_indicator_features": False,
-        "use_categorical": True,
-        "categorical_columns": [
-            "gen",
-            "secondary_type",
-            "abilities_0",
-            "abilities_1",
-            "abilities_hidden",
-        ],
-        "use_text": True,
-        "text_max_features": 300,
-        "text_min_df": 2,
-        "use_domain_stopwords": False,
-        "use_strict_token_filter": False,
-        "text_max_df": 1.0,
-        "text_ngram_range": (1, 1),
-        "text_stop_words": "english",
-        "text_sublinear_tf": False,
-    },
 }
 
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Generate Kaggle submission files with optional preprocessing."
+        description="Generate Kaggle submission files."
     )
     parser.add_argument(
         "--experiment",
-        choices=["preprocess_all"],
+        choices=list(EXPERIMENTS),
         default="preprocess_all",
-        help="Which submission to generate. Default: preprocess_all.",
-    )
-    parser.add_argument(
-        "--preprocess",
-        action="store_true",
-        help="Shortcut for --experiment preprocess_all.",
-    )
-    parser.add_argument(
-        "--no-text",
-        action="store_true",
-        help="Disable TF-IDF text features for preprocess_all.",
-    )
-    parser.add_argument(
-        "--no-categorical",
-        action="store_true",
-        help="Disable one-hot categorical features for preprocess_all.",
-    )
-    parser.add_argument(
-        "--no-engineered",
-        action="store_true",
-        help="Disable add_features() feature engineering for preprocess_all.",
+        help="Preprocessing preset. Default: preprocess_all.",
     )
     parser.add_argument(
         "--epochs",
@@ -90,13 +43,13 @@ def parse_args():
         "--dt-weight",
         type=float,
         default=0.6,
-        help="Decision Tree probability weight for weighted ensemble. Default: 0.6.",
+        help="Decision Tree weight for weighted ensemble. Default: 0.6.",
     )
     parser.add_argument(
         "--mlp-weight",
         type=float,
         default=0.4,
-        help="MLP probability weight for weighted ensemble. Default: 0.4.",
+        help="MLP weight for weighted ensemble. Default: 0.4.",
     )
     parser.add_argument(
         "--mlp-threshold",
@@ -107,7 +60,7 @@ def parse_args():
     parser.add_argument(
         "--final",
         action="store_true",
-        help="Use OOF-selected best config (no_evochain ablation, DT weight 0.525).",
+        help="Use best OOF config: no_evochain ablation and DT/MLP weights 0.525/0.475.",
     )
     parser.add_argument(
         "--output-root",
@@ -118,24 +71,13 @@ def parse_args():
 
 
 def get_experiment_names(args):
-    selected_experiment = "preprocess_all" if args.preprocess else args.experiment
-    return [selected_experiment]
+    return [args.experiment]
 
 
 def get_preprocess_options(experiment_name, args):
     preprocess_options = deepcopy(EXPERIMENTS[experiment_name])
-
-    if experiment_name == "preprocess_all" and args.final:
+    if args.final:
         preprocess_options["feature_ablation"] = "no_evochain"
-
-    if experiment_name == "legacy_preprocess_all":
-        if args.no_text:
-            preprocess_options["use_text"] = False
-        if args.no_categorical:
-            preprocess_options["use_categorical"] = False
-        if args.no_engineered:
-            preprocess_options["add_engineered_features"] = False
-
     return preprocess_options
 
 
@@ -164,7 +106,6 @@ def save_run_metadata(
     decision_tree_config,
     mlp_config,
     mlp_train_config,
-    extra_metadata=None,
 ):
     run_config = {
         "experiment": experiment_name,
@@ -174,9 +115,6 @@ def save_run_metadata(
         "mlp_config": mlp_config,
         "mlp_train_config": mlp_train_config,
     }
-    if extra_metadata:
-        run_config.update(extra_metadata)
-
     json_path = output_dir / "run_config.json"
     with json_path.open("w", encoding="utf-8") as f:
         json.dump(run_config, f, indent=2, ensure_ascii=False, default=str)
